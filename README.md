@@ -6,6 +6,47 @@ the packing format, but **not** the offline tool that produces them
 
 **Result: the rotation half works. The quantisation half does not, yet.**
 
+## Update, 5 December 2026: what has changed since October
+
+Found by two research runs (Magpie and OpenCode, both on Qwen 4) and checked against the sources linked here.
+
+- **Stock llama.cpp now runs `prism.hadamard.*` files.** Prism's runtime support merged upstream on 11 October 2026 as
+  [ggml-org/llama.cpp#29600](https://github.com/ggml-org/llama.cpp/pull/29600) ("Runtime support for Prism Bonsai 2 27B").
+  The "only runs on the PrismML fork" caveats below are out of date; the tables can be re-measured on stock llama.cpp.
+- **Block widths above 512 have GPU kernels upstream:** CUDA
+  ([#29100](https://github.com/ggml-org/llama.cpp/pull/29100), merged 7 October), Metal
+  ([#29095](https://github.com/ggml-org/llama.cpp/pull/29095)), SYCL ([#29243](https://github.com/ggml-org/llama.cpp/pull/29243))
+  and Vulkan ([#29772](https://github.com/ggml-org/llama.cpp/pull/29772)). Block 1024, the size Prism's model card gives
+  for Bonsai 2 27B, can now be measured on a GPU (open question 3 below).
+- **Prism answered the stub report.** [PrismML-Eng/llama.cpp#242](https://github.com/PrismML-Eng/llama.cpp/issues/242)
+  was closed on 23 October by [PrismML-Eng/llama.cpp#316](https://github.com/PrismML-Eng/llama.cpp/pull/316):
+  `llama-quantize` now refuses PQ2_0/PTQ1_0 output when the input carries no `prism.hadamard.*` metadata, and those
+  types are for the published Hadamard-folded checkpoints. No public folding tool shipped, so `rotate.py` still fills
+  that gap.
+- **A new ternary type is in review upstream:** PTQ1_0, ternary at group 128
+  ([ggml-org/llama.cpp#29672](https://github.com/ggml-org/llama.cpp/pull/29672), open). The combined PR
+  ([#29077](https://github.com/ggml-org/llama.cpp/pull/29077)) was closed in favour of smaller ones.
+- **Bigger ternary models exist now.** [ggml-org/llama.cpp#32160](https://github.com/ggml-org/llama.cpp/issues/32160)
+  describes ternary Ornith-1.5-35B-A3B (an MoE) in a 1024-wide Hadamard basis, reporting 99.34% of its Q4_K_M teacher
+  on full MMLU, and asks how upstream should take such files.
+- **Rotation is upstream for activations too:** [ggml-org/llama.cpp#21038](https://github.com/ggml-org/llama.cpp/pull/21038)
+  ("rotate activations for better quantization", merged).
+- **New papers on signs and rotations**, relevant to the single-seed "random signs made it worse" result below:
+  [DASHQuant](https://arxiv.org/abs/2605.13810) (one randomized Hadamard transform, provable error),
+  [Greedy Hadamard Alignment](https://arxiv.org/abs/2612.01389) (signs picked from calibration data, beats random),
+  [HARP](https://arxiv.org/abs/2605.29843) (adaptive rotation started from a Hadamard, EMNLP 2026),
+  [SignRot](https://arxiv.org/abs/2611.16502) (outlier-aware sign adjustment) and
+  [WUSH](https://arxiv.org/abs/2512.00956) (near-optimal adaptive transforms).
+- **Related projects:** [kdqemre/llama.cpp-rq](https://github.com/kdqemre/llama.cpp-rq) builds a signed Walsh-Hadamard
+  into its own RQ quant types; [ELRdn/bonsai-ternary-REA](https://github.com/ELRdn/bonsai-ternary-REA) reverse-engineers
+  Bonsai 2's ternary format byte by byte.
+- **In this repo:** `rotate2.py` (the signs variant) only rotates 2-D tensors (line 90), so it skips MoE expert tensors
+  and lacks `rotate.py`'s refuse-partial check: signs on an MoE model are untested. `rotate.py` catches every error while
+  copying metadata and carries on (lines 96-97); a failed copy should stop the run.
+
+Now possible: re-run the tables on stock llama.cpp, measure block 1024 on the GPU, try several sign seeds and
+calibrated signs, and test signs on an MoE once `rotate2.py` handles 3-D tensors.
+
 ## What works
 
 `rotate.py` folds a normalized Sylvester-Walsh Hadamard into the linear weights
